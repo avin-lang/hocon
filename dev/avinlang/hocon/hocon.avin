@@ -1,0 +1,128 @@
+module dev.avinlang.hocon
+
+// A place in a document: a line and a column, both counted from 1, the column in characters.
+data Place(line: int, column: int)
+
+// A value of a document and where it was written. A value a substitution brought in is at the place
+// its own text was written, and text an environment gave is at the substitution that asked for it.
+data Value(node: Node, place: Place)
+
+// What a value is. A number keeps the text it was written as, so `0.10` is still `0.10` and an integer
+// too wide for a `long` keeps every digit. A string is the same however it was written, with quotes or
+// without.
+data Node
+  Obj(fields: Vector[Field])
+  Arr(items: Vector[Value])
+  Str(text: string)
+  Num(written: string)
+  Bool(value: bool)
+  Null
+
+// One field of an object: its name, where the name was first written, and its value.
+data Field(key: string, keyPlace: Place, value: Value)
+
+impl Value
+  line -> int = place.line
+
+  column -> int = place.column
+
+  isNull -> bool = node is Null
+
+  asBool -> Option[bool] = node match
+    Bool(b) -> Some(b)
+    _ -> None
+
+  // A string's text. A number is not a string: `asWritten` has the text of either.
+  asString -> Option[string] = node match
+    Str(s) -> Some(s)
+    _ -> None
+
+  // A number as a `long`, where it is a whole number that fits one: `3`, `3.0` and `3e2`.
+  asLong -> Option[long] = node match
+    Num(written) ->
+      val whole = written.toLongOption()
+      if whole.isDefined || !written.exists(c -> c == '.' || c == 'e' || c == 'E') then return whole
+      wholeLong(written.toRealOption()?)
+    _ -> None
+
+  // A number as an `int`, where `asLong` has one that fits.
+  asInt -> Option[int]
+    val n = asLong?
+    if long(-2147483647) - 1 <= n <= 2147483647 then Some(int(n)) else None
+
+  // A number as the nearest `real`; None where it is too large to be finite.
+  asReal -> Option[real] = node match
+    Num(written) -> written.toRealOption()
+    _ -> None
+
+  // The text of a string, of a number as it was written, or of `true` and `false`; None for an object,
+  // an array and `null`.
+  asWritten -> Option[string] = node match
+    Str(s) -> Some(s)
+    Num(written) -> Some(written)
+    Bool(b) -> Some(if b then "true" else "false")
+    _ -> None
+
+  // An array's elements.
+  asVector -> Option[Vector[Value]] = node match
+    Arr(items) -> Some(items)
+    _ -> None
+
+  // An object's fields, in the order their names were first written. No two have one name.
+  asFields -> Option[Vector[Field]] = node match
+    Obj(fields) -> Some(fields)
+    _ -> None
+
+  // The field of an object named `key`, with the place of its name. The name is taken whole, so one
+  // holding a dot is found here.
+  field(key: string) -> Option[Field] = node match
+    Obj(fields) -> fields.find(f -> f.key == key)
+    _ -> None
+
+  // The value of an object's field named `key`; None where there is no such field or this is not an
+  // object.
+  get(key: string) -> Option[Value] = field(key).map(f -> f.value)
+
+  // An array's element at `index`; None where it is outside the array or this is not an array.
+  get(index: int) -> Option[Value] = node match
+    Arr(items) -> if 0 <= index < items.length then Some(items(index)) else None
+    _ -> None
+
+  // The value at a path of names joined by dots, `server.tls.port`, one object at a time.
+  at(path: string) -> Option[Value]
+    var here = self
+    for name in path.split('.')
+      here = here.get(name)?
+    Some(here)
+
+  has(key: string) -> bool = field(key).isDefined
+
+  // An object's names, in their order; empty for any other value.
+  keys -> Vector[string] = node match
+    Obj(fields) -> fields.map(f -> f.key)
+    _ -> Vector.empty[string]()
+
+  // The number of an array's elements or an object's fields; 0 for any other value.
+  size -> int = node match
+    Obj(fields) -> fields.length
+    Arr(items) -> items.length
+    _ -> 0
+
+  // What the value is, as a message says it: `an object`, `an array`, `a string`, `a number`,
+  // `a boolean` or `null`.
+  kindName -> string = node match
+    Obj(_) -> "an object"
+    Arr(_) -> "an array"
+    Str(_) -> "a string"
+    Num(_) -> "a number"
+    Bool(_) -> "a boolean"
+    Null -> "null"
+
+impl Display for Place
+  display(out: Writer, spec: FormatSpec) = out.writeField(s"$line:$column", spec)
+
+// `x` as a `long` where it is a whole number inside a `long`'s range.
+private wholeLong(x: real) -> Option[long]
+  if !(-9223372036854775808.0 <= x < 9223372036854775808.0) then return None
+  val n = long(x)
+  if real(n) == x then Some(n) else None

@@ -1,0 +1,21 @@
+module tests
+
+// The README's examples and what they say is printed.
+import dev.avinlang.hocon
+
+@test("the README's document: a reference merged into, and the place its value was written")
+readmeDocument()
+  val text = "base { pin = 16, colour = green }\nled = ${base} { label = \"D1\" }"
+  val doc = hocon.parse(text, "board.hocon").ok.get
+  assertEq(s"${doc.at("led.colour").flatMap(v -> v.asString)}", "Some(green)")
+  assertEq(s"${doc.at("led.pin").get.asInt}", "Some(16)")
+  assertEq(s"${doc.at("led.pin").get.place}", "1:14")
+
+@test("the README's environment: a default overridden, and a variable that is not set")
+readmeEnvironment()
+  val text = "port = 8080\nport = ${?PORT}\nurl = ${DATABASE_URL}"
+  val set = {"PORT": "9090", "DATABASE_URL": "postgres://db"}
+  assertEq(hocon.parse(text, "app.hocon", name -> set.get(name)).ok.get.get("port").get.asWritten.get, "9090")
+  val missing = hocon.parse(text, "app.hocon", name -> None).err.get
+  assertEq(s"$missing", "app.hocon:3:7: no value at `${DATABASE_URL}`")
+  assertEq(hocon.parse("v = 1.0.0, t = 30s").ok.get.keys.map(k -> k), ["v", "t"])

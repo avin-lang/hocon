@@ -1,0 +1,74 @@
+module tests
+
+// Substitutions the document has no value for, answered by the environment the caller passes.
+import dev.avinlang.hocon
+import dev.avinlang.hocon.{Place, Value}
+import avin.process
+
+private environment(name: string) -> Option[string] = name match
+  "PORT" -> Some("9090")
+  "HOME" -> Some("/home/ada")
+  "EMPTY" -> Some("")
+  "a.b" -> Some("dotted")
+  "MARKS" -> Some("${PORT} \"é\"")
+  _ -> None
+
+private withEnv(text: string) -> Value = hocon.parse(text, "app.hocon", environment) match
+  Ok(v) -> v
+  Err(e) -> fail(s"refused: $e")
+
+private textAt(v: Value, path: string) -> Option[string] = v.at(path).flatMap(x -> x.asString)
+
+@test("a variable is a string at the place of the substitution that named it")
+variables()
+  val v = withEnv("a = 1\nport = ${PORT}\nmaybe = ${?PORT}\nlist = [${PORT}]")
+  assertEq(textAt(v, "port"), Some("9090"))
+  assertEq(v.get("port").get.place, Place(2, 8))
+  assertEq(v.get("port").get.asInt, None)
+  assertEq(textAt(v, "maybe"), Some("9090"))
+  assertEq(v.get("list").get.get(0).get.place, Place(4, 9))
+
+@test("the document wins, whether the path is set before, after or to null")
+documentWins()
+  assertEq(withEnv("x = ${PORT}\nPORT = 1").get("x").get.asInt, Some(1))
+  assertEq(withEnv("PORT = 1\nx = ${PORT}").get("x").get.asInt, Some(1))
+  assert(withEnv("PORT = null\nx = ${PORT}").get("x").get.isNull)
+
+@test("a default is overridden by a variable that is set, and stands where it is not")
+defaults()
+  assertEq(textAt(withEnv("server { port = 80, port = ${?PORT} }"), "server.port"), Some("9090"))
+  assertEq(withEnv("server { port = 80, port = ${?NOPE} }").at("server.port").get.asInt, Some(80))
+
+@test("a variable joins other text, may be empty, and is not read as HOCON")
+variableText()
+  assertEq(textAt(withEnv("d = ${HOME}/bin"), "d"), Some("/home/ada/bin"))
+  assertEq(textAt(withEnv("d = ${EMPTY}"), "d"), Some(""))
+  assertEq(textAt(withEnv("d = ${MARKS}"), "d"), Some("${PORT} \"é\""))
+  assertEq(textAt(withEnv("d = ${a.b}"), "d"), Some("dotted"))
+
+@test("a variable that is not set is an error where it is required, and no field where it is not")
+unsetVariables()
+  val e = hocon.parse("a = 1\nb = ${NOPE}", "app.hocon", environment).err.get
+  assertEq(e.toString(), "app.hocon:2:5: no value at `${NOPE}`")
+  assertEq(withEnv("a = 1\nb = ${?NOPE}").keys, ["a"])
+
+@test("with no environment given, no variable is read")
+noEnvironment()
+  assertEq(hocon.parse("a = ${HOME}").err.get.toString(), "hocon:1:5: no value at `${HOME}`")
+  assertEq(hocon.parse("a = ${?HOME}").ok.get.size, 0)
+
+@test("the program's own environment is one that can be passed, and so is a lambda over a map")
+programEnvironment()
+  val v = hocon.parse("path = ${PATH}", "app.hocon", process.env).ok.get
+  assertEq(textAt(v, "path"), process.env("PATH"))
+  val given = {"A": "1"}
+  assertEq(textAt(hocon.parse("a = ${A}", "app.hocon", name -> given.get(name)).ok.get, "a"), Some("1"))
+
+@test("an environment may itself read a document")
+nestedReading()
+  val v = hocon.parse(
+    "a = ${X}",
+    "outer",
+    name -> hocon.parse("X = inner").ok.get.get(name).flatMap(x -> x.asString)
+  ).ok.get
+  assertEq(textAt(v, "a"), Some("inner"))

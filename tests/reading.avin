@@ -1,0 +1,165 @@
+module tests
+
+// What a document reads into: each kind of value, the ways to reach one, and where each was written.
+import dev.avinlang.hocon
+import dev.avinlang.hocon.{Field, Place, Value}
+import avin.fs
+
+read(text: string) -> Value = hocon.parse(text) match
+  Ok(v) -> v
+  Err(e) -> fail(s"refused: $e")
+
+@test("each kind of value reads as what it is")
+kinds()
+  val v = read("o { a = 1 }\nl = [1, x]\nq = \"a b\"\nw = a b\nn = 0.10\nt = true\nf = false\nz = null")
+  assertEq(
+    v.asFields.get.map(f -> s"${f.key} ${f.value.kindName}"),
+    [
+      "o an object", "l an array", "q a string", "w a string", "n a number", "t a boolean", "f a boolean", "z null"
+    ]
+  )
+  assertEq(v.at("o.a").get.asInt, Some(1))
+  assertEq(v.at("l").get.asVector.get.map(x -> x.asWritten), [Some("1"), Some("x")])
+  assertEq(v.at("q").get.asString, Some("a b"))
+  assertEq(v.at("w").get.asString, Some("a b"))
+  assertEq(v.at("t").get.asBool, Some(true))
+  assertEq(v.at("f").get.asBool, Some(false))
+  assert(v.at("z").get.isNull)
+  assert(!v.at("o").get.isNull)
+
+@test("an accessor for another kind answers None")
+wrongKinds()
+  val v = read("s = \"1\"\nn = 1\nt = true\nz = null\no {}\nl = []")
+  for key in ["n", "t", "z", "o", "l"] do assertEq(v.get(key).get.asString, None)
+  for key in ["s", "t", "z", "o", "l"]
+    assertEq(v.get(key).get.asLong, None)
+    assertEq(v.get(key).get.asInt, None)
+    assertEq(v.get(key).get.asReal, None)
+  for key in ["s", "n", "z", "o", "l"] do assertEq(v.get(key).get.asBool, None)
+  for key in ["s", "n", "t", "z", "o"] do assert(v.get(key).get.asVector.isEmpty)
+  for key in ["s", "n", "t", "z", "l"] do assert(v.get(key).get.asFields.isEmpty)
+  assertEq(
+    ["s", "n", "t", "z", "o", "l"].map(k -> v.get(k).get.asWritten),
+    [Some("1"), Some("1"), Some("true"), None, None, None]
+  )
+
+@test("a number keeps its text, and is a long, an int or a real where it fits")
+numbers()
+  val v = read("l = [0.10, 3.0, 3e2, -7, 2147483648, 9223372036854775807, 18446744073709551616, 1e999, 1.5]")
+  val items = v.get("l").get.asVector.get
+  assertEq(
+    items.map(x -> x.asWritten.get),
+    ["0.10", "3.0", "3e2", "-7", "2147483648", "9223372036854775807", "18446744073709551616", "1e999", "1.5"]
+  )
+  assertEq(
+    items.map(x -> x.asLong),
+    [None, Some(3), Some(300), Some(-7), Some(2147483648), Some(9223372036854775807), None, None, None]
+  )
+  assertEq(items.map(x -> x.asInt), [None, Some(3), Some(300), Some(-7), None, None, None, None, None])
+  assertEq(items(0).asReal, Some(0.1))
+  assertEq(items(6).asReal, Some(18446744073709551616.0))
+  assertEq(items(7).asReal, None)
+  assertEq(read("a = 1.0.0").get("a").get.kindName, "a string")
+  assertEq(read("a = 0x10").get("a").get.kindName, "a string")
+
+@test("values are reached by key, by index and by dotted path, and a missing one is None")
+access()
+  val v = read("a { b { c = 1 }, l = [x, y] }\n\"d.e\" = 2")
+  assertEq(v.at("a.b.c").get.asInt, Some(1))
+  assertEq(v.get("a").get.get("l").get.get(1).get.asString, Some("y"))
+  assertEq(v.get("d.e").get.asInt, Some(2))
+  for path in ["", ".", "a.", "a.b.c.d", "a.x", "d.e", "a.l.0", "x"] do assert(v.at(path).isEmpty, path)
+  for index in [-1, 2] do assert(v.at("a.l").get.get(index).isEmpty)
+  assert(v.get(0).isEmpty)
+  assert(v.at("a.l").get.get("x").isEmpty)
+  assert(v.has("a") && !v.has("b"))
+  assertEq(v.keys, ["a", "d.e"])
+  assertEq(v.at("a.l").get.keys, Vector.empty[string]())
+  assertEq([v, v.at("a.l").get, v.at("a.b.c").get].map(x -> x.size), [2, 2, 0])
+
+@test("every value and key knows its line and column, in characters")
+places()
+  val v = read("# a comment\nserver {\n  é = \"ж\", port : 80\n}\nlist = [ 1,\n  { k = v } ]")
+  val port = v.get("server").get.field("port").get
+  assertEq(v.place, Place(2, 1))
+  assertEq(v.field("server").get.keyPlace, Place(2, 1))
+  assertEq(v.get("server").get.place, Place(2, 8))
+  assertEq(port.keyPlace, Place(3, 12))
+  assertEq(port.value.place, Place(3, 19))
+  assertEq((port.value.line, port.value.column), (3, 19))
+  assertEq(v.get("list").get.get(0).get.place, Place(5, 10))
+  assertEq(v.get("list").get.get(1).get.field("k").get.keyPlace, Place(6, 5))
+  assertEq(s"${port.value.place}", "3:19")
+
+@test("a dotted key nests, and each name has its own place")
+dottedKeys()
+  val v = read("a.b.\"c d\" = 1")
+  val b = v.get("a").get.field("b").get
+  assertEq(b.keyPlace, Place(1, 3))
+  assertEq(b.value.field("c d").get.keyPlace, Place(1, 5))
+
+@test("a name written twice merges objects and replaces anything else, in its first place")
+merges()
+  val v = read("a { x = 1, y = 2 }\nb = 1\na { y = 3, z = 4 }\nb = two\na.w = 5")
+  assertEq(v.keys, ["a", "b"])
+  assertEq(v.get("a").get.keys, ["x", "y", "z", "w"])
+  assertEq(v.at("a.y").get.asInt, Some(3))
+  assertEq(v.at("a.y").get.place, Place(3, 9))
+  assertEq(v.field("b").get.keyPlace, Place(2, 1))
+  assertEq(v.get("b").get.place, Place(4, 5))
+  assertEq(read("a { b = 1 }\na = 2\na { c = 3 }").get("a").get.keys, ["c"])
+
+@test("a reference is the value it names, at the place that was written")
+references()
+  val v = read(
+    "base { pin = 16 }\nled = ${base} { colour = red }\ncopy = ${base.pin}\nname = led-${copy}\nall = [1] ${more}\nmore = [2]"
+  )
+  assertEq(v.at("led.pin").get.asInt, Some(16))
+  assertEq(v.at("led.pin").get.place, Place(1, 14))
+  assertEq(v.at("led.colour").get.asString, Some("red"))
+  assertEq(v.get("copy").get, v.at("base.pin").get)
+  assertEq(v.get("name").get.asString, Some("led-16"))
+  assertEq(v.get("name").get.place, Place(4, 8))
+  assertEq(v.get("all").get.asVector.get.map(x -> x.asInt.get), [1, 2])
+  assertEq(read("a = 1\nb = ${?nothing}\nc = [${?nothing}]").keys, ["a", "c"])
+
+@test("an empty document is an object with nothing in it, and a root may be an array")
+roots()
+  for text in ["", "  \n\n", "# only a comment", "{}", "\u{feff}", "\u{feff}{}"]
+    val v = read(text)
+    assertEq(v.asFields, Some(Vector.empty[Field]()))
+  assertEq(read("[1, 2]").size, 2)
+  assertEq(read("").place, Place(1, 1))
+
+@test("a byte-order mark is passed over and is no column, and lines may end as they do on Windows")
+marksAndLineEnds()
+  val v = read("\u{feff}a = 1\r\nb = 2\r\n")
+  assertEq(v.field("a").get.keyPlace, Place(1, 1))
+  assertEq(v.get("a").get.place, Place(1, 5))
+  assertEq(v.get("b").get.place, Place(2, 5))
+  assertEq(v.get("a").get.asInt, Some(1))
+
+@test("a string holds any character, by itself, escaped or over several lines")
+strings()
+  val v = read("a = \"é💡\\n\\u00e9\\uD83D\\uDCA1\\u0000\"\nb = \"\"\"one\n  \"two\" \\n\"\"\"")
+  assertEq(v.get("a").get.asString, Some("é💡\né💡\u{0}"))
+  assertEq(v.get("b").get.asString, Some("one\n  \"two\" \\n"))
+
+@test("a file is read by its name, from bytes")
+files()
+  val dir = fs.createTempDir("hocon").ok.get
+  defer fs.removeDirAll(dir)
+  val file = dir + "/app.hocon"
+  fs.writeText(file, "\u{feff}port = ${PORT}\nname = é").ok.get
+  val v = hocon.parseFile(file, name -> if name == "PORT" then Some("1") else None).ok.get
+  assertEq(v.get("port").get.asString, Some("1"))
+  assertEq(v.get("name").get.asString, Some("é"))
+  assertEq(hocon.parseFile(file).err.get.toString(), s"$file:1:8: no value at `$${PORT}`")
+  fs.writeText(file, "").ok.get
+  assertEq(hocon.parseFile(file).ok.get.size, 0)
+  fs.writeBytes(file, Array(byte(0x61), byte(0x3d), byte(0x31), byte(0x0a), byte(0x62), byte(0xff))).ok.get
+  assertEq(hocon.parseFile(file).err.get.toString(), s"$file:2:2: not UTF-8 text")
+  val missing = hocon.parseFile(dir + "/none.hocon").err.get
+  assertEq((missing.source, missing.line, missing.column), (dir + "/none.hocon", 0, 0))
+  assert(missing.toString().startsWith(dir + "/none.hocon: "))
+  assert(hocon.parseFile(dir).isErr)

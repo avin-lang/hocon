@@ -1,1 +1,5 @@
-package { name = "hocon", version = "0.0.0", description = "HOCON for avin: documents read into a value tree that knows where everything was written" }
+package { name = "hocon", version = "0.0.0", avin = "0.0.59", description = "HOCON for avin: documents read into a value tree that knows where everything was written" }
+
+sysl-dependencies {
+  hocon { path = "../../sysl-lang/hocon-env" }
+}

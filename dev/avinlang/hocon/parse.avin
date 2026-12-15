@@ -1,0 +1,99 @@
+module dev.avinlang.hocon
+
+import avin.fs
+
+// Why a document could not be read, and where: the name its source was given, the line and column of
+// the fault, counted as a `Place` counts them, what is wrong, and a note that says more, empty where
+// there is none. A file that could not be opened has no place, and its line and column are 0.
+data HoconError(source: string, line: int, column: int, message: string, note: string = "")
+
+// An error displays on one line, as `app.hocon:3:7: message`, and as `app.hocon: message` where it has
+// no place.
+impl Error for HoconError
+
+impl Display for HoconError
+  display(out: Writer, spec: FormatSpec)
+    out.writeField(if line == 0 then s"$source: $message" else s"$source:$line:$column: $message", spec)
+
+// The environment `parse` uses where it is given none: no name has a value.
+emptyEnvironment(name: string) -> Option[string] = None
+
+// The document `text` writes, or the first thing wrong with it. `source` names the text in an error.
+//
+// `env` is asked for the text of a substitution whose path the document has no value at, `${HOME}` or
+// `${?PORT}`, by the path's names joined by dots; `avin.process.env` is the program's environment.
+// The text is a string value. The document always wins, and reading depends on nothing but the
+// arguments.
+parse(text: string, source: string = "hocon", env: string -> Option[string] = emptyEnvironment) -> Result[
+  Value,
+  HoconError
+] = parse(text.utf8, source, env)
+
+// As `parse(text)`, for text given as its UTF-8 bytes; bytes that are not UTF-8 are an error at the
+// first of them.
+parse(
+    bytes: Array[byte],
+    source: string = "hocon",
+    env: string -> Option[string] = emptyEnvironment
+) -> Result[Value, HoconError] =
+  parseRows(bytes, env) match
+    Ok(rows) -> Ok(Tree(rows).next())
+    Err(r) -> Err(HoconError(source, r.line, r.column, r.message, r.note))
+
+// The document in the file at `file`, which is the name its errors have.
+parseFile(file: string, env: string -> Option[string] = emptyEnvironment) -> Result[Value, HoconError] =
+  fs.readBytes(file) match
+    Ok(bytes) -> parse(bytes, file, env)
+    Err(e) -> Err(HoconError(file, 0, 0, e.kind.description))
+
+@sysl("sh.sysl.hocon.RowKind")
+private data RowKind
+  RowObject
+  RowArray
+  RowText
+  RowWord
+  RowNumber
+  RowBool
+  RowNull
+
+// One value of a document as it crosses from Sysl. The rows of what it holds follow it, `count` of
+// them its own, each followed by what that one holds.
+@sysl("sh.sysl.hocon.Row")
+private data Row(
+    kind: RowKind,
+    key: string,
+    keyLine: int,
+    keyColumn: int,
+    line: int,
+    column: int,
+    text: string,
+    count: int
+)
+
+@sysl("sh.sysl.hocon.Refusal")
+private data Refusal(line: int, column: int, message: string, label: string, note: string)
+
+@sysl("sh.sysl.hocon.parse_rows")
+private parseRows(text: Array[byte], given: string -> Option[string]) -> Result[Vector[Row], Refusal]
+
+// The tree being built from a document's rows, read once from first to last.
+private class Tree(rows: Vector[Row])
+  private var at: int = 0
+
+  // The value whose row is next, and everything it holds.
+  next() -> Value
+    val row = rows(at)
+    at += 1
+    val node: Node = row.kind match
+      RowObject -> Obj(Vector.tabulate(row.count, _ -> nextField()))
+      RowArray -> Arr(Vector.tabulate(row.count, _ -> next()))
+      RowText -> Str(row.text)
+      RowWord -> Str(row.text)
+      RowNumber -> Num(row.text)
+      RowBool -> Bool(row.text == "true")
+      RowNull -> Null
+    Value(node, Place(row.line, row.column))
+
+  private nextField() -> Field
+    val row = rows(at)
+    Field(row.key, Place(row.keyLine, row.keyColumn), next())
