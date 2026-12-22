@@ -40,9 +40,9 @@ impl Value
   // A number as a `long`, where it is a whole number that fits one: `3`, `3.0` and `3e2`.
   asLong -> Option[long] = node match
     Num(written) ->
-      val whole = written.toLongOption()
+      val whole = written.toLongOption
       if whole.isDefined or not written.exists(c -> c == '.' or c == 'e' or c == 'E') then return whole
-      wholeLong(written.toRealOption()?)
+      wholeLong(written.toRealOption?)
     _ -> None
 
   // A number as an `int`, where `asLong` has one that fits.
@@ -52,7 +52,7 @@ impl Value
 
   // A number as the nearest `real`; None where it is too large to be finite.
   asReal -> Option[real] = node match
-    Num(written) -> written.toRealOption()
+    Num(written) -> written.toRealOption
     _ -> None
 
   // The text of a string, of a number as it was written, or of `true` and `false`; None for an object,
