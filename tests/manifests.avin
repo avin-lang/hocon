@@ -94,4 +94,4 @@ serviceSettings()
   assertEq(v.get("ratio").get.asWritten, Some("0.10"))
   val quiet = hocon.parse(service, "app.hocon", name -> if name == "PORT" then None else env.get(name)).ok.get
   assertEq(quiet.at("server.port").get.asInt, Some(8080))
-  assertEq(hocon.parse(service, "app.hocon").err.get.toString(), "app.hocon:11:13: no value at `${DATABASE_URL}`")
+  assertEq(hocon.parse(service, "app.hocon").err.get.toString, "app.hocon:11:13: no value at `${DATABASE_URL}`")

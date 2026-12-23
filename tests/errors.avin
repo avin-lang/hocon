@@ -8,7 +8,7 @@ import avin.threads.spawn
 
 private refusal(text: string) -> string = hocon.parse(text, "app.hocon") match
   Ok(_) -> "read"
-  Err(e) -> e.toString()
+  Err(e) -> e.toString
 
 private refuseAll(cases: Vector[(string, string)])
   val wrong = cases.filter((text, expected) -> refusal(text) != expected).map(
@@ -71,7 +71,7 @@ errorValues()
 notUtf8()
   val places = [("", "1:1"), ("a = ", "1:5"), ("a = \"é", "1:7"), ("a = 1\n# é ", "2:5")].map(
     (before, expected) -> (
-      hocon.parse((before.bytes :+ byte(0xff)).toArray(), "b").err.get.toString(),
+      hocon.parse((before.bytes :+ byte(0xff)).toArray(), "b").err.get.toString,
       s"b:$expected: not UTF-8 text"
     )
   )

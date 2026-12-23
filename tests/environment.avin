@@ -49,12 +49,12 @@ variableText()
 @test("a variable that is not set is an error where it is required, and no field where it is not")
 unsetVariables()
   val e = hocon.parse("a = 1\nb = ${NOPE}", "app.hocon", environment).err.get
-  assertEq(e.toString(), "app.hocon:2:5: no value at `${NOPE}`")
+  assertEq(e.toString, "app.hocon:2:5: no value at `${NOPE}`")
   assertEq(withEnv("a = 1\nb = ${?NOPE}").keys, ["a"])
 
 @test("with no environment given, no variable is read")
 noEnvironment()
-  assertEq(hocon.parse("a = ${HOME}").err.get.toString(), "hocon:1:5: no value at `${HOME}`")
+  assertEq(hocon.parse("a = ${HOME}").err.get.toString, "hocon:1:5: no value at `${HOME}`")
   assertEq(hocon.parse("a = ${?HOME}").ok.get.size, 0)
 
 @test("the program's own environment is one that can be passed, and so is a lambda over a map")

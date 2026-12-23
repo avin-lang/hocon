@@ -154,12 +154,12 @@ files()
   val v = hocon.parseFile(file, name -> if name == "PORT" then Some("1") else None).ok.get
   assertEq(v.get("port").get.asString, Some("1"))
   assertEq(v.get("name").get.asString, Some("é"))
-  assertEq(hocon.parseFile(file).err.get.toString(), s"$file:1:8: no value at `$${PORT}`")
+  assertEq(hocon.parseFile(file).err.get.toString, s"$file:1:8: no value at `$${PORT}`")
   fs.writeText(file, "").ok.get
   assertEq(hocon.parseFile(file).ok.get.size, 0)
   fs.writeBytes(file, Array(byte(0x61), byte(0x3d), byte(0x31), byte(0x0a), byte(0x62), byte(0xff))).ok.get
-  assertEq(hocon.parseFile(file).err.get.toString(), s"$file:2:2: not UTF-8 text")
+  assertEq(hocon.parseFile(file).err.get.toString, s"$file:2:2: not UTF-8 text")
   val missing = hocon.parseFile(dir + "/none.hocon").err.get
   assertEq((missing.source, missing.line, missing.column), (dir + "/none.hocon", 0, 0))
-  assert(missing.toString().startsWith(dir + "/none.hocon: "))
+  assert(missing.toString.startsWith(dir + "/none.hocon: "))
   assert(hocon.parseFile(dir).isErr)
