@@ -10,7 +10,7 @@ its `avin.hocon`:
 
 ```hocon
 dependencies {
-  hocon { git = "github.com/avin-lang/hocon", version = "0.0.2" }
+  hocon { git = "github.com/avin-lang/hocon", version = "0.0.3" }
 }
 ```
 

@@ -1,4 +1,4 @@
-package { name = "hocon", version = "0.0.2", avin = "0.0.81", description = "HOCON for avin: documents read into a value tree that knows where everything was written" }
+package { name = "hocon", version = "0.0.3", avin = "0.0.82", description = "HOCON for avin: documents read into a value tree that knows where everything was written" }
 
 sysl-dependencies {
   hocon { git = "github.com/sysl-lang/hocon", version = "0.3.9" }
