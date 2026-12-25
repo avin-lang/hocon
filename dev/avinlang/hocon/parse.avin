@@ -13,7 +13,10 @@ impl Error for HoconError
 
 impl Display for HoconError
   display(out: Writer, spec: FormatSpec)
-    out.writeField(if line == 0 then s"$source: $message" else s"$source:$line:$column: $message", spec)
+    out.writeField(
+      if line == 0 then s"$source: $message" else s"$source:$line:$column: $message",
+      spec,
+    )
 
 // The environment `parse` uses where it is given none: no name has a value.
 emptyEnvironment(name: string) -> Option[string] = None
@@ -26,7 +29,7 @@ emptyEnvironment(name: string) -> Option[string] = None
 // arguments.
 parse(text: string, source: string = "hocon", env: string -> Option[string] = emptyEnvironment) -> Result[
   Value,
-  HoconError
+  HoconError,
 ] = parse(text.utf8, source, env)
 
 // As `parse(text)`, for text given as its UTF-8 bytes; bytes that are not UTF-8 are an error at the
@@ -34,14 +37,17 @@ parse(text: string, source: string = "hocon", env: string -> Option[string] = em
 parse(
     bytes: Array[byte],
     source: string = "hocon",
-    env: string -> Option[string] = emptyEnvironment
+    env: string -> Option[string] = emptyEnvironment,
 ) -> Result[Value, HoconError] =
   parseRows(bytes, env) match
     Ok(rows) -> Ok(Tree(rows).next())
     Err(r) -> Err(HoconError(source, r.line, r.column, r.message, r.note))
 
 // The document in the file at `file`, which is the name its errors have.
-parseFile(file: string, env: string -> Option[string] = emptyEnvironment) -> Result[Value, HoconError] =
+parseFile(
+    file: string,
+    env: string -> Option[string] = emptyEnvironment,
+) -> Result[Value, HoconError] =
   fs.readBytes(file) match
     Ok(bytes) -> parse(bytes, file, env)
     Err(e) -> Err(HoconError(file, 0, 0, e.kind.description))
@@ -67,14 +73,17 @@ private data Row(
     line: int,
     column: int,
     text: string,
-    count: int
+    count: int,
 )
 
 @sysl("sh.sysl.hocon.Refusal")
 private data Refusal(line: int, column: int, message: string, label: string, note: string)
 
 @sysl("sh.sysl.hocon.parse_rows")
-private parseRows(text: Array[byte], given: string -> Option[string]) -> Result[Vector[Row], Refusal]
+private parseRows(
+    text: Array[byte],
+    given: string -> Option[string],
+) -> Result[Vector[Row], Refusal]
 
 // The tree being built from a document's rows, read once from first to last.
 private class Tree(rows: Vector[Row])

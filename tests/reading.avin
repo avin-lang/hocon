@@ -11,12 +11,14 @@ read(text: string) -> Value = hocon.parse(text) match
 
 @test("each kind of value reads as what it is")
 kinds()
-  val v = read("o { a = 1 }\nl = [1, x]\nq = \"a b\"\nw = a b\nn = 0.10\nt = true\nf = false\nz = null")
+  val v =
+    read("o { a = 1 }\nl = [1, x]\nq = \"a b\"\nw = a b\nn = 0.10\nt = true\nf = false\nz = null")
   assertEq(
     v.asFields.get.map(f -> s"${f.key} ${f.value.kindName}"),
     [
-      "o an object", "l an array", "q a string", "w a string", "n a number", "t a boolean", "f a boolean", "z null"
-    ]
+      "o an object", "l an array", "q a string", "w a string", "n a number", "t a boolean",
+      "f a boolean", "z null"
+    ],
   )
   assertEq(v.at("o.a").get.asInt, Some(1))
   assertEq(v.at("l").get.asVector.get.map(x -> x.asWritten), [Some("1"), Some("x")])
@@ -40,22 +42,40 @@ wrongKinds()
   for key in ["s", "n", "t", "z", "l"] do assert(v.get(key).get.asFields.isEmpty)
   assertEq(
     ["s", "n", "t", "z", "o", "l"].map(k -> v.get(k).get.asWritten),
-    [Some("1"), Some("1"), Some("true"), None, None, None]
+    [Some("1"), Some("1"), Some("true"), None, None, None],
   )
 
 @test("a number keeps its text, and is a long, an int or a real where it fits")
 numbers()
-  val v = read("l = [0.10, 3.0, 3e2, -7, 2147483648, 9223372036854775807, 18446744073709551616, 1e999, 1.5]")
+  val v = read(
+    "l = [0.10, 3.0, 3e2, -7, 2147483648, 9223372036854775807, 18446744073709551616, 1e999, 1.5]"
+  )
   val items = v.get("l").get.asVector.get
   assertEq(
     items.map(x -> x.asWritten.get),
-    ["0.10", "3.0", "3e2", "-7", "2147483648", "9223372036854775807", "18446744073709551616", "1e999", "1.5"]
+    [
+      "0.10", "3.0", "3e2", "-7", "2147483648", "9223372036854775807", "18446744073709551616",
+      "1e999", "1.5"
+    ],
   )
   assertEq(
     items.map(x -> x.asLong),
-    [None, Some(3), Some(300), Some(-7), Some(2147483648), Some(9223372036854775807), None, None, None]
+    [
+      None,
+      Some(3),
+      Some(300),
+      Some(-7),
+      Some(2147483648),
+      Some(9223372036854775807),
+      None,
+      None,
+      None,
+    ],
   )
-  assertEq(items.map(x -> x.asInt), [None, Some(3), Some(300), Some(-7), None, None, None, None, None])
+  assertEq(
+    items.map(x -> x.asInt),
+    [None, Some(3), Some(300), Some(-7), None, None, None, None, None],
+  )
   assertEq(items(0).asReal, Some(0.1))
   assertEq(items(6).asReal, Some(18446744073709551616.0))
   assertEq(items(7).asReal, None)
@@ -68,7 +88,8 @@ access()
   assertEq(v.at("a.b.c").get.asInt, Some(1))
   assertEq(v.get("a").get.get("l").get.get(1).get.asString, Some("y"))
   assertEq(v.get("d.e").get.asInt, Some(2))
-  for path in ["", ".", "a.", "a.b.c.d", "a.x", "d.e", "a.l.0", "x"] do assert(v.at(path).isEmpty, path)
+  for path in ["", ".", "a.", "a.b.c.d", "a.x", "d.e", "a.l.0", "x"]
+    assert(v.at(path).isEmpty, path)
   for index in [-1, 2] do assert(v.at("a.l").get.get(index).isEmpty)
   assert(v.get(0).isEmpty)
   assert(v.at("a.l").get.get("x").isEmpty)
@@ -111,9 +132,7 @@ merges()
 
 @test("a reference is the value it names, at the place that was written")
 references()
-  val v = read(
-    "base { pin = 16 }\nled = ${base} { colour = red }\ncopy = ${base.pin}\nname = led-${copy}\nall = [1] ${more}\nmore = [2]"
-  )
+  val v = read("base { pin = 16 }\nled = ${base} { colour = red }\ncopy = ${base.pin}\nname = led-${copy}\nall = [1] ${more}\nmore = [2]")
   assertEq(v.at("led.pin").get.asInt, Some(16))
   assertEq(v.at("led.pin").get.place, Place(1, 14))
   assertEq(v.at("led.colour").get.asString, Some("red"))
@@ -157,7 +176,10 @@ files()
   assertEq(hocon.parseFile(file).err.get.toString, s"$file:1:8: no value at `$${PORT}`")
   fs.writeText(file, "").ok.get
   assertEq(hocon.parseFile(file).ok.get.size, 0)
-  fs.writeBytes(file, Array(byte(0x61), byte(0x3d), byte(0x31), byte(0x0a), byte(0x62), byte(0xff))).ok.get
+  fs.writeBytes(
+    file,
+    Array(byte(0x61), byte(0x3d), byte(0x31), byte(0x0a), byte(0x62), byte(0xff)),
+  ).ok.get
   assertEq(hocon.parseFile(file).err.get.toString, s"$file:2:2: not UTF-8 text")
   val missing = hocon.parseFile(dir + "/none.hocon").err.get
   assertEq((missing.source, missing.line, missing.column), (dir + "/none.hocon", 0, 0))

@@ -11,53 +11,52 @@ private refusal(text: string) -> string = hocon.parse(text, "app.hocon") match
   Err(e) -> e.toString
 
 private refuseAll(cases: Vector[(string, string)])
-  val wrong = cases.filter((text, expected) -> refusal(text) != expected).map(
-    (text, expected) -> s"$text: expected $expected, found ${refusal(text)}"
-  )
+  val wrong = cases.filter((text, expected) -> refusal(text) != expected).map((text, expected) ->
+    s"$text: expected $expected, found ${refusal(text)}")
   assertEq(wrong, Vector.empty[string]())
 
 @test("each mistake is at its own line and column")
 mistakes()
-  refuseAll(
-    [
-      ("a = 1\nb = GP16 c = red", "app.hocon:2:12: expected ',' or a new line after the value of `b`"),
-      ("é = ]", "app.hocon:1:5: a value was expected"),
-      ("a = 1\n}", "app.hocon:2:1: a '}' closes a block that was never opened"),
-      ("a = 1\nb", "app.hocon:2:2: 'b' names nothing"),
-      ("a =", "app.hocon:1:4: a value was expected"),
-      ("a = \"x\\q\"", "app.hocon:1:7: not one of HOCON's escapes"),
-      ("a = [1\n, b = 2]", "app.hocon:2:5: unexpected token in value"),
-      ("a = 1\na += 2", "app.hocon:2:3: `+=` is not supported"),
-      ("include \"b.hocon\"", "app.hocon:1:1: `include` is not supported"),
-      ("\u{feff}a = ]", "app.hocon:1:5: a value was expected"),
-    ]
-  )
+  refuseAll([
+    (
+      "a = 1\nb = GP16 c = red",
+      "app.hocon:2:12: expected ',' or a new line after the value of `b`",
+    ),
+    ("é = ]", "app.hocon:1:5: a value was expected"),
+    ("a = 1\n}", "app.hocon:2:1: a '}' closes a block that was never opened"),
+    ("a = 1\nb", "app.hocon:2:2: 'b' names nothing"),
+    ("a =", "app.hocon:1:4: a value was expected"),
+    ("a = \"x\\q\"", "app.hocon:1:7: not one of HOCON's escapes"),
+    ("a = [1\n, b = 2]", "app.hocon:2:5: unexpected token in value"),
+    ("a = 1\na += 2", "app.hocon:2:3: `+=` is not supported"),
+    ("include \"b.hocon\"", "app.hocon:1:1: `include` is not supported"),
+    ("\u{feff}a = ]", "app.hocon:1:5: a value was expected"),
+  ])
 
 @test("references that cannot be followed are at the reference")
 brokenReferences()
-  refuseAll(
-    [
-      ("a = 1\nb = [${a}, ${c}]", "app.hocon:2:12: no value at `${c}`"),
-      ("a = ${a}", "app.hocon:1:5: a substitution cycle: `${a}` needs its own value"),
-      ("a = ${b}\nb = ${a}", "app.hocon:2:5: a substitution cycle: `${a}` needs its own value"),
-      ("a = ${b", "app.hocon:1:8: expected '}' to close the substitution"),
-      ("a = [1]\nb = ${a} { c = 1 }", "app.hocon:2:10: cannot concatenate an array with an object"),
-    ]
-  )
+  refuseAll([
+    ("a = 1\nb = [${a}, ${c}]", "app.hocon:2:12: no value at `${c}`"),
+    ("a = ${a}", "app.hocon:1:5: a substitution cycle: `${a}` needs its own value"),
+    ("a = ${b}\nb = ${a}", "app.hocon:2:5: a substitution cycle: `${a}` needs its own value"),
+    ("a = ${b", "app.hocon:1:8: expected '}' to close the substitution"),
+    ("a = [1]\nb = ${a} { c = 1 }", "app.hocon:2:10: cannot concatenate an array with an object"),
+  ])
 
 @test("what is never closed is reported where the text ends, with a note saying where it opened")
 unclosed()
-  refuseAll(
-    [
-      ("a {\n  b = 1\n", "app.hocon:3:1: unclosed object — expected '}'"),
-      ("a = [1, 2", "app.hocon:1:10: a '[' was opened and never closed"),
-      ("a = \"xyz", "app.hocon:1:9: a quoted string was opened and never closed"),
-      ("a = \"xyz\nb = 1", "app.hocon:1:5: unterminated string"),
-      ("a = \"\"\"xyz\nb = 1", "app.hocon:1:5: unterminated multi-line string"),
-      ("a = \"x\\", "app.hocon:1:7: not one of HOCON's escapes"),
-    ]
+  refuseAll([
+    ("a {\n  b = 1\n", "app.hocon:3:1: unclosed object — expected '}'"),
+    ("a = [1, 2", "app.hocon:1:10: a '[' was opened and never closed"),
+    ("a = \"xyz", "app.hocon:1:9: a quoted string was opened and never closed"),
+    ("a = \"xyz\nb = 1", "app.hocon:1:5: unterminated string"),
+    ("a = \"\"\"xyz\nb = 1", "app.hocon:1:5: unterminated multi-line string"),
+    ("a = \"x\\", "app.hocon:1:7: not one of HOCON's escapes"),
+  ])
+  assertEq(
+    hocon.parse("a {\n  b = 1\n").err.get.note,
+    "the '{' at line 1, column 3 is never closed",
   )
-  assertEq(hocon.parse("a {\n  b = 1\n").err.get.note, "the '{' at line 1, column 3 is never closed")
 
 @test("an error is an Error, and shows without a place where it has none")
 errorValues()
@@ -69,25 +68,26 @@ errorValues()
 
 @test("bytes that are not UTF-8 are refused at the first of them, in a key, a word, a string or a comment")
 notUtf8()
-  val places = [("", "1:1"), ("a = ", "1:5"), ("a = \"é", "1:7"), ("a = 1\n# é ", "2:5")].map(
-    (before, expected) -> (
-      hocon.parse((before.bytes :+ byte(0xff)).toArray(), "b").err.get.toString,
-      s"b:$expected: not UTF-8 text"
-    )
-  )
+  val places = [
+    ("", "1:1"),
+    ("a = ", "1:5"),
+    ("a = \"é", "1:7"),
+    ("a = 1\n# é ", "2:5"),
+  ].map((before, expected) -> (
+    hocon.parse((before.bytes :+ byte(0xff)).toArray(), "b").err.get.toString,
+    s"b:$expected: not UTF-8 text",
+  ))
   for (found, expected) in places do assertEq(found, expected)
 
 @test("a hundred thousand levels are refused, as brackets, blocks, dots or open ends")
 deepNesting()
   val n = 100000
-  refuseAll(
-    [
-      ("[".repeat(n), "app.hocon:1:129: nested more than 128 deep"),
-      ("a = " + "[".repeat(n) + "]".repeat(n), "app.hocon:1:132: nested more than 128 deep"),
-      ("a{".repeat(n) + "}".repeat(n), "app.hocon:1:256: nested more than 128 deep"),
-      ("a.".repeat(n) + "a = 1", "app.hocon:1:257: nested more than 128 deep"),
-    ]
-  )
+  refuseAll([
+    ("[".repeat(n), "app.hocon:1:129: nested more than 128 deep"),
+    ("a = " + "[".repeat(n) + "]".repeat(n), "app.hocon:1:132: nested more than 128 deep"),
+    ("a{".repeat(n) + "}".repeat(n), "app.hocon:1:256: nested more than 128 deep"),
+    ("a.".repeat(n) + "a = 1", "app.hocon:1:257: nested more than 128 deep"),
+  ])
 
 // How many arrays deep the value at `a` is.
 private levels(text: string) -> int
@@ -103,7 +103,9 @@ deepestDocument()
   val text = "a = " + "[".repeat(127) + "x" + "]".repeat(127)
   assertEq(levels(text), 127)
   assertEq(spawn(() -> levels(text), 1048576).join(), 127)
-  val chain = "a = ${b0}\n" + (0 ..< 120).map(i -> s"b$i = [$${b${i + 1}}]").mkString("\n") + "\nb120 = x"
+  val chain = "a = ${b0}\n"
+    + (0..<120).map(i -> s"b$i = [$${b${i + 1}}]").mkString("\n")
+    + "\nb120 = x"
   assertEq(spawn(() -> levels(chain), 1048576).join(), 120)
 
 @test("substitutions that double are refused, whatever they double")
@@ -112,25 +114,25 @@ doubling()
     ("x", "", "", ""),
     ("\"\"", "", "", ""),
     ("1", "[", ",", "]"),
-    ("1", "{l=", ",r=", "}")
+    ("1", "{l=", ",r=", "}"),
   ]
-    val lines = (1 .. 60).map(i -> s"a$i = $open$${a${i - 1}}$between$${a${i - 1}}$close")
+    val lines = (1..60).map(i -> s"a$i = $open$${a${i - 1}}$between$${a${i - 1}}$close")
     val e = hocon.parse(s"a0 = $first\n" + lines.mkString("\n")).err.get
     assertEq(e.message, "the substitutions of this document come to too much")
     assert(e.line > 1)
 
 @test("a chain of a hundred thousand references is refused at its start")
 longChain()
-  val lines = (0 ..< 100000).map(i -> s"a$i = $${a${i + 1}}")
+  val lines = (0..<100000).map(i -> s"a$i = $${a${i + 1}}")
   assertEq(
     refusal(lines.mkString("\n") + "\na100000 = 1"),
-    "app.hocon:1:6: more than 256 deep once its substitutions are followed"
+    "app.hocon:1:6: more than 256 deep once its substitutions are followed",
   )
 
 @test("a large document reads, on one line or many, with the last place right")
 largeDocument()
   val n = 50000
-  val many = hocon.parse((0 ..< n).map(i -> s"k$i = $i").mkString("\n")).ok.get
+  val many = hocon.parse((0..<n).map(i -> s"k$i = $i").mkString("\n")).ok.get
   assertEq(many.size, n)
   assertEq(s"${many.get("k49999").get.place}", "50000:10")
   val one = hocon.parse("a = [" + "é,".repeat(n) + "1]").ok.get.get("a").get

@@ -64,7 +64,10 @@ packageManifest()
   val v = read(sshManifest)
   assertEq(v.keys, ["package", "sysl-dependencies", "dev-dependencies"])
   assertEq(v.at("package.version").get.asString, Some("0.0.3"))
-  assertEq(v.at("package.description").get.asString, Some("SSH for Avin: a client and its sessions"))
+  assertEq(
+    v.at("package.description").get.asString,
+    Some("SSH for Avin: a client and its sessions"),
+  )
   assertEq(v.at("sysl-dependencies.libssh2.git").get.asString, Some("github.com/sysl-lang/libssh2"))
   assertEq(s"${v.at("sysl-dependencies.libssh2.version").get.place}", "9:61")
   assertEq(s"${v.field("dev-dependencies").get.keyPlace}", "13:1")
@@ -80,7 +83,9 @@ quotedManifest()
   assertEq(v.get("static-c-libraries").get.asBool, Some(true))
   assertEq(s"${v.at("features.default").get.get(1).get.place}", "9:19")
 
-@test("a service's settings: defaults shared, a variable over a default, a secret, and a later change")
+@test(
+  "a service's settings: defaults shared, a variable over a default, a secret, and a later change"
+)
 serviceSettings()
   val env = {"DATABASE_URL": "postgres://db/app", "PORT": "9090"}
   val v = hocon.parse(service, "app.hocon", name -> env.get(name)).ok.get
@@ -92,6 +97,10 @@ serviceSettings()
   assertEq(v.at("database.pool.max").get.asInt, Some(32))
   assertEq(v.at("database.pool.min").get.asInt, Some(1))
   assertEq(v.get("ratio").get.asWritten, Some("0.10"))
-  val quiet = hocon.parse(service, "app.hocon", name -> if name == "PORT" then None else env.get(name)).ok.get
+  val quiet =
+    hocon.parse(service, "app.hocon", name -> if name == "PORT" then None else env.get(name)).ok.get
   assertEq(quiet.at("server.port").get.asInt, Some(8080))
-  assertEq(hocon.parse(service, "app.hocon").err.get.toString, "app.hocon:11:13: no value at `${DATABASE_URL}`")
+  assertEq(
+    hocon.parse(service, "app.hocon").err.get.toString,
+    "app.hocon:11:13: no value at `${DATABASE_URL}`",
+  )

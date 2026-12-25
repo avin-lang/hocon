@@ -41,7 +41,8 @@ impl Value
   asLong -> Option[long] = node match
     Num(written) ->
       val whole = written.toLongOption
-      if whole.isDefined or not written.exists(c -> c == '.' or c == 'e' or c == 'E') then return whole
+      if whole.isDefined or not written.exists(c -> c == '.' or c == 'e' or c == 'E')
+        return whole
       wholeLong(written.toRealOption?)
     _ -> None
 

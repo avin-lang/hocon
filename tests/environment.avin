@@ -62,13 +62,16 @@ programEnvironment()
   val v = hocon.parse("path = ${PATH}", "app.hocon", process.env).ok.get
   assertEq(textAt(v, "path"), process.env("PATH"))
   val given = {"A": "1"}
-  assertEq(textAt(hocon.parse("a = ${A}", "app.hocon", name -> given.get(name)).ok.get, "a"), Some("1"))
+  assertEq(
+    textAt(hocon.parse("a = ${A}", "app.hocon", name -> given.get(name)).ok.get, "a"),
+    Some("1"),
+  )
 
 @test("an environment may itself read a document")
 nestedReading()
   val v = hocon.parse(
     "a = ${X}",
     "outer",
-    name -> hocon.parse("X = inner").ok.get.get(name).flatMap(x -> x.asString)
+    name -> hocon.parse("X = inner").ok.get.get(name).flatMap(x -> x.asString),
   ).ok.get
   assertEq(textAt(v, "a"), Some("inner"))
