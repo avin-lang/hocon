@@ -40,18 +40,18 @@ c-libraries {
 static-c-libraries = true
 """
 
-private val service = """
+private val service = s"""
 defaults { timeout = 30s, retries = 3 }
 
 server {
   host = 127.0.0.1
   port = 8080
-  port = ${?PORT}
-  url  = "http://"${server.host}":"${server.port}/
+  port = $${?PORT}
+  url  = "http://"$${server.host}":"$${server.port}/
 }
 
-database = ${defaults} {
-  url     = ${DATABASE_URL}
+database = $${defaults} {
+  url     = $${DATABASE_URL}
   retries = 5
   pool { min = 1, max = 16 }
 }
